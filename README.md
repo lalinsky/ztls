@@ -71,15 +71,11 @@ lock described above, and it needs a C++ runtime.
 
 ## Without TLS
 
-Build with `-Dimpl=none`, or pass `.impl = .none` to the dependency, for a
-program where TLS is optional. ztls then has the same API, without
-AWS-LC, which isn't fetched or built. Only `Certificate.publicKey` is
-missing. `client`, `server`, `TrustStore.init` and the constructors of
-`CertKeyPair`, `Certificate` and `PrivateKey` fail with
-`error.TlsNotEnabled`. That error is only in their error sets under
-`none`, so code that builds both ways handles it with an `else` prong.
-`ztls.enabled` is false, for code that would rather leave TLS out at
-compile time.
+If TLS is optional in your program, build with `-Dimpl=none`, or pass
+`.impl = .none` to the dependency. AWS-LC is then neither fetched nor
+built, and the API stays the same, but connecting and loading
+certificates fail with `error.TlsNotEnabled`. To leave TLS code out at
+compile time, check `ztls.enabled`.
 
 ## Using it
 
