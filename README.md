@@ -80,7 +80,7 @@ compile time, check `ztls.enabled`.
 ## Using it
 
 ```sh
-zig fetch --save "git+https://github.com/lalinsky/ztls#v0.3.0"
+zig fetch --save "git+https://github.com/lalinsky/ztls#v0.3.1"
 ```
 
 ```zig

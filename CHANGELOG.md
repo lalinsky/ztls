@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.3.1] - 2026-12-06
 
 - Added `-Dimpl=none`, for programs where TLS is optional. It has the same API without AWS-LC, except `Certificate.publicKey`. `client`, `server`, `TrustStore.init` and the constructors of `CertKeyPair`, `Certificate` and `PrivateKey` fail with `error.TlsNotEnabled`. AWS-LC's sources are now a lazy dependency, so these builds don't fetch them.
 - Added `ztls.enabled`, which is false under `-Dimpl=none`.
