@@ -1802,3 +1802,215 @@ test "libssl and native talk to each other, each as client and as server" {
         try testing.expectError(error.TlsAlertUnknownCa, outcome.handshake);
     }
 }
+
+const none_root = @import("root_none.zig");
+const none = @import("none.zig");
+
+/// The types `-Dimpl=none` puts in place of the engine's.
+const swapped = [_][2]type{
+    .{ none.TrustStore, lib.TrustStore },
+    .{ none.Certificate, config.Certificate },
+    .{ none.PrivateKey, config.PrivateKey },
+    .{ none.Connection, lib.Connection },
+    .{ none.Connection.Reader, lib.Connection.Reader },
+    .{ none.Connection.Writer, lib.Connection.Writer },
+};
+
+const Exempt = struct {
+    /// The engine's declarations and fields that none leaves out. Null
+    /// fields: the engine's fields are its own, and only none's are
+    /// checked.
+    decls: []const []const u8 = &.{},
+    fields: ?[]const []const u8 = &.{},
+    /// The native engine's alone: none has them, libssl does not.
+    native_only: []const []const u8 = &.{},
+    /// What may fail with `TlsNotEnabled` besides the engine's errors, or
+    /// the error set that may have it.
+    not_enabled: []const []const u8 = &.{},
+    /// Namespaces, compared on their own.
+    namespaces: []const []const u8 = &.{},
+};
+
+/// `-Dimpl=none` declares what the engine under test declares, of the
+/// same types, so that code written against one builds against the
+/// other. The types none swaps in count as the engine's.
+fn expectSameApi(comptime None: type, comptime Real: type, comptime exempt: Exempt) !void {
+    @setEvalBranchQuota(100_000);
+    inline for (comptime declNames(None)) |name| {
+        if (comptime hasName(exempt.namespaces, name)) continue;
+        if (comptime hasName(exempt.native_only, name) and libssl_build) continue;
+        if (!@hasDecl(Real, name)) return mismatch("{s} has no {s}", .{ @typeName(Real), name });
+        const n = @field(None, name);
+        const r = @field(Real, name);
+        if (@TypeOf(n) == type) {
+            if (@typeInfo(n) == .error_set) {
+                expectSameErrors(n, r, comptime hasName(exempt.not_enabled, name)) catch |e| return inDecl(None, name, e);
+            } else if (!comptime sameType(n, r)) {
+                return mismatch("{s}.{s} is another type", .{ @typeName(None), name });
+            }
+        } else if (@typeInfo(@TypeOf(n)) == .@"fn") {
+            expectSameFn(@TypeOf(n), @TypeOf(r), comptime hasName(exempt.not_enabled, name)) catch |e| return inDecl(None, name, e);
+        } else if (!comptime sameType(@TypeOf(n), @TypeOf(r))) {
+            return mismatch("{s}.{s} is of another type", .{ @typeName(None), name });
+        }
+    }
+    inline for (comptime declNames(Real)) |name| {
+        if (!@hasDecl(None, name) and !(comptime hasName(exempt.decls, name))) {
+            return mismatch("{s} has no {s}", .{ @typeName(None), name });
+        }
+    }
+    if (@typeInfo(None) != .@"struct") return;
+    inline for (comptime std.meta.fieldNames(None)) |name| {
+        if (!@hasField(Real, name)) return mismatch("{s} has no field {s}", .{ @typeName(Real), name });
+        if (!comptime sameType(@FieldType(None, name), @FieldType(Real, name))) {
+            return mismatch("{s}.{s} is of another type", .{ @typeName(None), name });
+        }
+    }
+    const own_fields = exempt.fields orelse return;
+    inline for (comptime std.meta.fieldNames(Real)) |name| {
+        if (!@hasField(None, name) and !(comptime hasName(own_fields, name))) {
+            return mismatch("{s} has no field {s}", .{ @typeName(None), name });
+        }
+    }
+}
+
+fn inDecl(comptime T: type, comptime name: []const u8, e: anyerror) anyerror {
+    std.debug.print("  in {s}.{s}\n", .{ @typeName(T), name });
+    return e;
+}
+
+fn mismatch(comptime fmt: []const u8, args: anytype) error{TestUnexpectedResult} {
+    std.debug.print(fmt ++ "\n", args);
+    return error.TestUnexpectedResult;
+}
+
+fn expectSameFn(comptime None: type, comptime Real: type, comptime not_enabled: bool) !void {
+    const n = @typeInfo(None).@"fn";
+    const r = @typeInfo(Real).@"fn";
+    const n_params = comptime paramTypes(n);
+    const r_params = comptime paramTypes(r);
+    if (n_params.len != r_params.len) return mismatch("{s} and {s} take different parameters", .{ @typeName(None), @typeName(Real) });
+    inline for (n_params, r_params) |np, rp| {
+        if (!comptime sameType(np, rp)) return mismatch("{s} and {s} take different parameters", .{ @typeName(None), @typeName(Real) });
+    }
+    const nr = n.return_type.?;
+    const rr = r.return_type.?;
+    switch (@typeInfo(rr)) {
+        .error_union => |re| {
+            if (@typeInfo(nr) != .error_union) return mismatch("{s} can't fail", .{@typeName(None)});
+            const ne = @typeInfo(nr).error_union;
+            if (!comptime sameType(ne.payload, re.payload)) return mismatch("{s} returns another type", .{@typeName(None)});
+            try expectSameErrors(ne.error_set, re.error_set, not_enabled);
+        },
+        else => if (!comptime sameType(nr, rr)) return mismatch("{s} returns another type", .{@typeName(None)}),
+    }
+}
+
+fn sameType(comptime N: type, comptime R: type) bool {
+    if (N == R) return true;
+    inline for (swapped) |pair| {
+        if (N == pair[0] and R == pair[1]) return true;
+    }
+    return switch (@typeInfo(N)) {
+        .pointer => |np| @typeInfo(R) == .pointer and np.size == @typeInfo(R).pointer.size and
+            isConst(np) == isConst(@typeInfo(R).pointer) and sameType(np.child, @typeInfo(R).pointer.child),
+        .optional => |no| @typeInfo(R) == .optional and sameType(no.child, @typeInfo(R).optional.child),
+        else => false,
+    };
+}
+
+fn expectSameErrors(comptime None: type, comptime Real: type, comptime not_enabled: bool) !void {
+    inline for (comptime errorNames(None)) |name| {
+        if (!(comptime hasName(errorNames(Real), name)) and !(not_enabled and std.mem.eql(u8, name, "TlsNotEnabled"))) {
+            return mismatch("{s} lacks {s}", .{ @typeName(Real), name });
+        }
+    }
+    inline for (comptime errorNames(Real)) |name| {
+        if (!(comptime hasName(errorNames(None), name))) return mismatch("{s} lacks {s}", .{ @typeName(None), name });
+    }
+}
+
+fn hasName(comptime names: []const []const u8, comptime name: []const u8) bool {
+    @setEvalBranchQuota(100_000);
+    for (names) |n| {
+        if (std.mem.eql(u8, n, name)) return true;
+    }
+    return false;
+}
+
+// Zig 0.17 gives names where 0.16 gives structs with a `name`, and so on.
+
+fn declNames(comptime T: type) []const []const u8 {
+    return namesOf(std.meta.declarations(T));
+}
+
+fn errorNames(comptime E: type) []const []const u8 {
+    const info = @typeInfo(E).error_set;
+    return namesOf(if (@typeInfo(@TypeOf(info)) == .optional) info.? else info.error_names.?);
+}
+
+fn namesOf(comptime list: anytype) []const []const u8 {
+    comptime {
+        @setEvalBranchQuota(10_000);
+        var out: [list.len][]const u8 = undefined;
+        for (list, &out) |item, *name| name.* = if (@TypeOf(item) == [:0]const u8) item else item.name;
+        const final = out;
+        return &final;
+    }
+}
+
+fn paramTypes(comptime f: anytype) []const type {
+    comptime {
+        if (!@hasField(@TypeOf(f), "params")) {
+            var out: [f.param_types.len]type = undefined;
+            for (f.param_types, &out) |t, *o| o.* = t.?;
+            const final = out;
+            return &final;
+        }
+        var out: [f.params.len]type = undefined;
+        for (f.params, &out) |p, *o| o.* = p.type.?;
+        const final = out;
+        return &final;
+    }
+}
+
+fn isConst(comptime p: anytype) bool {
+    return if (@hasField(@TypeOf(p), "is_const")) p.is_const else p.attrs.@"const";
+}
+
+test "-Dimpl=none has the same API" {
+    // The native engine's insides, which its root exports for tests and tools.
+    try expectSameApi(none_root, lib, .{
+        .decls = &.{ "codec", "key_schedule", "cipher", "connection", "handshake" },
+        .not_enabled = &.{ "client", "server", "Error" },
+        .namespaces = &.{ "config", "crypto", "protocol" },
+    });
+    try expectSameApi(none_root.crypto.sig, crypto.sig, .{
+        .decls = &.{ "PublicKey", "min_rsa_bits" },
+        .namespaces = &.{},
+    });
+    try expectSameApi(none_root.crypto.x509, crypto.x509, .{
+        .decls = &.{ "Purpose", "VerifyOptions", "VerifyError", "verify", "system_roots" },
+    });
+    try expectSameApi(none.Connection, lib.Connection, .{
+        .decls = &.{ "init", "setServerName", "Record", "ReadRecordError", "readRecord", "WriteRecordError", "writePlaintextRecord", "writeAlert", "writeChangeCipherSpec", "ReadHalf", "WriteHalf", "Shared", "PartialMessage", "CcsMode", "Failure", "ReadError", "WriteError", "Error", "State", "max_warning_alerts" },
+        .fields = null,
+        .native_only = &.{"writerInPlace"},
+    });
+    try expectSameApi(none.Connection.Reader, lib.Connection.Reader, .{});
+    try expectSameApi(none.Connection.Writer, lib.Connection.Writer, .{});
+    try expectSameApi(none.TrustStore, lib.TrustStore, .{
+        .fields = &.{"store"},
+        .not_enabled = &.{"init"},
+    });
+    try expectSameApi(none.PrivateKey, config.PrivateKey, .{
+        .fields = &.{"pkey"},
+        .not_enabled = &.{ "parsePem", "parseDer" },
+    });
+    try expectSameApi(none.Certificate, config.Certificate, .{
+        .decls = &.{"publicKey"},
+        .fields = &.{"x509"},
+        .not_enabled = &.{ "parseDer", "parsePem" },
+    });
+    try testing.expect(lib.enabled and !none_root.enabled);
+}

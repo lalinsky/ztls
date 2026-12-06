@@ -26,6 +26,18 @@ Both engines have the same API:
 - KeyUpdate and close_notify.
 - Versions, cipher suites, groups and signature schemes can be chosen.
 
+## Without TLS
+
+Build with `-Dimpl=none`, or pass `.impl = .none` to the dependency, for a
+program where TLS is optional. ztls then has the same API, without
+AWS-LC, which isn't fetched or built. Only `Certificate.publicKey` is
+missing. `client`, `server`, `TrustStore.init` and the constructors of
+`CertKeyPair`, `Certificate` and `PrivateKey` fail with
+`error.TlsNotEnabled`. That error is only in their error sets under
+`none`, so code that builds both ways handles it with an `else` prong.
+`ztls.enabled` is false, for code that would rather leave TLS out at
+compile time.
+
 ## The native engine
 
 ztls was written for servers and clients on [zio](https://github.com/lalinsky/zio),
@@ -215,6 +227,7 @@ The native engine is also tested with:
 ```sh
 zig build test                                      # 0.17, or ~/.zvm/0.16.0/zig
 zig build test -Dimpl=libssl
+zig build test -Dimpl=none
 zig build test -fwine -Dtarget=x86_64-windows-gnu   # networking tests skip under wine
 zig build test -fqemu -Dtarget=aarch64-linux-musl
 ```

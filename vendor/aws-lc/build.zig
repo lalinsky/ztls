@@ -12,7 +12,8 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
 
     const use_asm = b.option(bool, "asm", "Build the assembly where there is any (default: true)") orelse true;
-    const upstream = b.dependency("upstream", .{});
+    // Lazy, so that ztls's `-Dimpl=none` builds don't fetch it.
+    const upstream = b.lazyDependency("upstream", .{}) orelse return;
 
     const mod = b.createModule(.{
         .target = target,

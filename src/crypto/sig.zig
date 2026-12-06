@@ -8,63 +8,28 @@ const assert = std.debug.assert;
 const c = @import("c");
 const err = @import("err.zig");
 const pem = @import("pem.zig");
+const types = @import("sig_types.zig");
 
-/// What a handshake signature computes: the hash and the padding or curve
-/// family, not the TLS protocol rules around it. Which TLS signature
-/// scheme maps to which algorithm, and what curve a TLS 1.3 ECDSA scheme
-/// binds the key to, is the handshake's business.
-pub const Algorithm = enum {
-    ecdsa_sha256,
-    ecdsa_sha384,
-    ecdsa_sha512,
-    rsa_pss_sha256,
-    rsa_pss_sha384,
-    rsa_pss_sha512,
-    rsa_pkcs1_sha256,
-    rsa_pkcs1_sha384,
-    rsa_pkcs1_sha512,
-    ed25519,
-    /// TLS 1.2's last resort, for peers that take nothing else.
-    ecdsa_sha1,
-    rsa_pkcs1_sha1,
+pub const Algorithm = types.Algorithm;
+pub const Curve = types.Curve;
+pub const KeyType = types.KeyType;
 
-    fn md(a: Algorithm) ?*const c.EVP_MD {
-        return switch (a) {
-            .ecdsa_sha1, .rsa_pkcs1_sha1 => c.EVP_sha1(),
-            .ecdsa_sha256, .rsa_pss_sha256, .rsa_pkcs1_sha256 => c.EVP_sha256(),
-            .ecdsa_sha384, .rsa_pss_sha384, .rsa_pkcs1_sha384 => c.EVP_sha384(),
-            .ecdsa_sha512, .rsa_pss_sha512, .rsa_pkcs1_sha512 => c.EVP_sha512(),
-            .ed25519 => null,
-        };
-    }
+fn digestOf(a: Algorithm) ?*const c.EVP_MD {
+    return switch (a) {
+        .ecdsa_sha1, .rsa_pkcs1_sha1 => c.EVP_sha1(),
+        .ecdsa_sha256, .rsa_pss_sha256, .rsa_pkcs1_sha256 => c.EVP_sha256(),
+        .ecdsa_sha384, .rsa_pss_sha384, .rsa_pkcs1_sha384 => c.EVP_sha384(),
+        .ecdsa_sha512, .rsa_pss_sha512, .rsa_pkcs1_sha512 => c.EVP_sha512(),
+        .ed25519 => null,
+    };
+}
 
-    fn isRsaPss(a: Algorithm) bool {
-        return switch (a) {
-            .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => true,
-            else => false,
-        };
-    }
-
-    /// Whether a key of this kind may sign or verify with the algorithm.
-    /// ECDSA takes a key on any curve here.
-    pub fn suits(a: Algorithm, key_type: KeyType) bool {
-        return switch (a) {
-            .ecdsa_sha1, .ecdsa_sha256, .ecdsa_sha384, .ecdsa_sha512 => key_type == .ecdsa,
-            .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => key_type == .rsa,
-            .rsa_pkcs1_sha1, .rsa_pkcs1_sha256, .rsa_pkcs1_sha384, .rsa_pkcs1_sha512 => key_type == .rsa,
-            .ed25519 => key_type == .ed25519,
-        };
-    }
-};
-
-pub const Curve = enum { p256, p384, p521 };
-
-pub const KeyType = union(enum) {
-    /// Modulus size in bits.
-    rsa: u32,
-    ecdsa: Curve,
-    ed25519,
-};
+fn isRsaPss(a: Algorithm) bool {
+    return switch (a) {
+        .rsa_pss_sha256, .rsa_pss_sha384, .rsa_pss_sha512 => true,
+        else => false,
+    };
+}
 
 /// Smaller RSA keys are refused, ours and the peer's alike.
 pub const min_rsa_bits = 2048;
@@ -90,27 +55,13 @@ fn keyTypeOf(pkey: *c.EVP_PKEY) error{UnsupportedKey}!KeyType {
     };
 }
 
-pub const ParseError = error{ InvalidKey, UnsupportedKey, CryptoFailed, OutOfMemory } || pem.Error;
+pub const ParseError = types.ParseError;
 
 pub const PrivateKey = struct {
     pkey: *c.EVP_PKEY,
     key_type: KeyType,
 
-    pub const Format = enum {
-        /// PKCS#8 PrivateKeyInfo, "BEGIN PRIVATE KEY".
-        pkcs8,
-        /// SEC 1 ECPrivateKey, "BEGIN EC PRIVATE KEY".
-        sec1,
-        /// PKCS#1 RSAPrivateKey, "BEGIN RSA PRIVATE KEY".
-        pkcs1,
-
-        fn fromLabel(label: []const u8) ?Format {
-            if (std.mem.eql(u8, label, "PRIVATE KEY")) return .pkcs8;
-            if (std.mem.eql(u8, label, "EC PRIVATE KEY")) return .sec1;
-            if (std.mem.eql(u8, label, "RSA PRIVATE KEY")) return .pkcs1;
-            return null;
-        }
-    };
+    pub const Format = types.KeyFormat;
 
     /// The first private key block in `text`. Encrypted keys are not
     /// supported. The decoded DER passes through `gpa` and is wiped.
@@ -190,7 +141,7 @@ pub const PrivateKey = struct {
         c.EVP_MD_CTX_init(&md_ctx);
         defer _ = c.EVP_MD_CTX_cleanup(&md_ctx);
         var pctx: ?*c.EVP_PKEY_CTX = null;
-        if (c.EVP_DigestSignInit(&md_ctx, &pctx, algorithm.md(), null, self.pkey) != 1) return err.fail();
+        if (c.EVP_DigestSignInit(&md_ctx, &pctx, digestOf(algorithm), null, self.pkey) != 1) return err.fail();
         try setPss(pctx, algorithm);
         var sig_len: usize = out.len;
         if (c.EVP_DigestSign(&md_ctx, out.ptr, &sig_len, message.ptr, message.len) != 1) return err.fail();
@@ -220,7 +171,7 @@ pub const PublicKey = struct {
         c.EVP_MD_CTX_init(&md_ctx);
         defer _ = c.EVP_MD_CTX_cleanup(&md_ctx);
         var pctx: ?*c.EVP_PKEY_CTX = null;
-        if (c.EVP_DigestVerifyInit(&md_ctx, &pctx, algorithm.md(), null, self.pkey) != 1) return err.fail();
+        if (c.EVP_DigestVerifyInit(&md_ctx, &pctx, digestOf(algorithm), null, self.pkey) != 1) return err.fail();
         try setPss(pctx, algorithm);
         if (c.EVP_DigestVerify(&md_ctx, signature.ptr, signature.len, message.ptr, message.len) != 1) {
             _ = err.take();
@@ -233,7 +184,7 @@ pub const PublicKey = struct {
 /// and a salt as long as the digest. PKCS#1 v1.5 is AWS-LC's default
 /// padding for RSA keys and needs nothing.
 fn setPss(pctx: ?*c.EVP_PKEY_CTX, algorithm: Algorithm) err.Error!void {
-    if (!algorithm.isRsaPss()) return;
+    if (!isRsaPss(algorithm)) return;
     if (c.EVP_PKEY_CTX_set_rsa_padding(pctx, c.RSA_PKCS1_PSS_PADDING) != 1) return err.fail();
     if (c.EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx, c.RSA_PSS_SALTLEN_DIGEST) != 1) return err.fail();
 }
