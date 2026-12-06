@@ -16,6 +16,9 @@ const connection = @import("libssl/connection.zig");
 /// the few places this library differs: check `@hasDecl(tls, "is_ztls")`.
 pub const is_ztls = true;
 
+/// Whether this build has TLS: false only under `-Dimpl=none`.
+pub const enabled = true;
+
 pub const Connection = connection.Connection;
 pub const TrustStore = config.TrustStore;
 pub const CertKeyPair = config.CertKeyPair;

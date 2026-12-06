@@ -4,12 +4,19 @@
 const std = @import("std");
 const build_options = @import("build_options");
 const Allocator = std.mem.Allocator;
-const crypto = @import("crypto.zig");
 const proto = @import("protocol.zig");
+const none = @import("none.zig");
 
-pub const TrustStore = crypto.x509.TrustStore;
-pub const PrivateKey = crypto.sig.PrivateKey;
-pub const Certificate = crypto.x509.Certificate;
+/// Under `-Dimpl=none`, what needs AWS-LC comes from `none.zig`, whose
+/// trust store and key pair fail to load.
+const crypto = if (build_options.enabled) @import("crypto.zig") else struct {
+    pub const sig = none.sig;
+    pub const pem = @import("crypto/pem.zig");
+};
+
+pub const TrustStore = if (build_options.enabled) crypto.x509.TrustStore else none.TrustStore;
+pub const PrivateKey = if (build_options.enabled) crypto.sig.PrivateKey else none.PrivateKey;
+pub const Certificate = if (build_options.enabled) crypto.x509.Certificate else none.Certificate;
 
 /// Signs CertificateVerify in the library's stead, so the handshake's
 /// task can hand the work to a thread pool.
@@ -55,7 +62,10 @@ pub const CertKeyPair = struct {
         ChainTooLong,
         /// The private key is not the leaf's.
         KeyMismatch,
-    } || crypto.sig.ParseError;
+    } || crypto.sig.ParseError || NotEnabled;
+
+    /// `error.TlsNotEnabled` under `-Dimpl=none`, where nothing loads.
+    const NotEnabled = if (build_options.enabled) error{} else none.NotEnabled;
 
     pub const FileError = Error || std.Io.Dir.ReadFileAllocError;
 
@@ -65,6 +75,7 @@ pub const CertKeyPair = struct {
     /// From two PEM files under `dir`: the chain, leaf first, and the
     /// private key. See `fromSlice`.
     pub fn fromFilePath(allocator: Allocator, io: std.Io, dir: std.Io.Dir, cert_path: []const u8, key_path: []const u8) FileError!CertKeyPair {
+        if (!build_options.enabled) return error.TlsNotEnabled;
         const cert_pem = try dir.readFileAlloc(io, cert_path, allocator, .limited(max_file_len));
         defer allocator.free(cert_pem);
         const key_pem = try readSecretFile(allocator, io, dir, key_path);
@@ -119,6 +130,7 @@ pub const CertKeyPair = struct {
     /// and the first private key block of `key_pem`. Encrypted keys are
     /// not supported.
     pub fn fromSlice(allocator: Allocator, cert_pem: []const u8, key_pem: []const u8) Error!CertKeyPair {
+        if (!build_options.enabled) return error.TlsNotEnabled;
         var chain: std.ArrayList([]const u8) = .empty;
         errdefer {
             for (chain.items) |der| allocator.free(der);
@@ -441,6 +453,7 @@ pub const Server = struct {
 const testing = std.testing;
 
 test "CertKeyPair frees what it has when an allocation fails" {
+    if (!build_options.enabled) return error.SkipZigTest;
     const S = struct {
         fn load(allocator: Allocator) !void {
             var pair = try CertKeyPair.fromSlice(allocator, @embedFile("testdata/pki/server-chain.pem"), @embedFile("testdata/pki/server-chain.key"));
@@ -451,6 +464,7 @@ test "CertKeyPair frees what it has when an allocation fails" {
 }
 
 test "CertKeyPair from the test PKI" {
+    if (!build_options.enabled) return error.SkipZigTest;
     var pair = try CertKeyPair.fromSlice(testing.allocator, @embedFile("testdata/pki/server-chain.pem"), @embedFile("testdata/pki/server-chain.key"));
     defer pair.deinit(testing.allocator);
     try testing.expectEqual(2, pair.chain.len); // leaf and intermediate
@@ -465,6 +479,7 @@ test "CertKeyPair from the test PKI" {
 }
 
 test "CertKeyPair from files" {
+    if (!build_options.enabled) return error.SkipZigTest;
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -493,6 +508,7 @@ test "CertKeyPair from files" {
 }
 
 test "CertKeyPair refuses a key that is not the leaf's, and no certificate" {
+    if (!build_options.enabled) return error.SkipZigTest;
     try testing.expectError(error.KeyMismatch, CertKeyPair.fromSlice(testing.allocator, @embedFile("testdata/pki/server-ec.pem"), @embedFile("testdata/pki/client.key")));
     try testing.expectError(error.InvalidCertificate, CertKeyPair.fromSlice(testing.allocator, @embedFile("testdata/pki/server-ec.key"), @embedFile("testdata/pki/server-ec.key")));
     try testing.expectError(error.InvalidKey, CertKeyPair.fromSlice(testing.allocator, @embedFile("testdata/pki/server-ec.pem"), @embedFile("testdata/pki/server-ec.pem")));

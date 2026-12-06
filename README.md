@@ -7,7 +7,8 @@ cleartext reader and writer in return. It has a client and a server.
 There are two engines with the same API, and you pick one at build time.
 The native engine implements the TLS protocol in Zig and uses AWS-LC's
 libcrypto for cryptography and certificate verification. The libssl engine
-wraps AWS-LC's libssl.
+wraps AWS-LC's libssl. For programs where TLS is optional, `none` builds
+the same API without AWS-LC.
 
 Requires Zig 0.16 or 0.17. AWS-LC is built by the Zig build system.
 
@@ -67,6 +68,14 @@ versions and suites that some peers still need:
 
 It is a little slower than the native engine, because of the copies and the
 lock described above, and it needs a C++ runtime.
+
+## Without TLS
+
+If TLS is optional in your program, build with `-Dimpl=none`, or pass
+`.impl = .none` to the dependency. AWS-LC is then neither fetched nor
+built, and the API stays the same, but connecting and loading
+certificates fail with `error.TlsNotEnabled`. To leave TLS code out at
+compile time, check `ztls.enabled`.
 
 ## Using it
 
@@ -215,6 +224,7 @@ The native engine is also tested with:
 ```sh
 zig build test                                      # 0.17, or ~/.zvm/0.16.0/zig
 zig build test -Dimpl=libssl
+zig build test -Dimpl=none
 zig build test -fwine -Dtarget=x86_64-windows-gnu   # networking tests skip under wine
 zig build test -fqemu -Dtarget=aarch64-linux-musl
 ```

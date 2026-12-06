@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Added `-Dimpl=none`, for programs where TLS is optional. It has the same API without AWS-LC, except `Certificate.publicKey`. `client`, `server`, `TrustStore.init` and the constructors of `CertKeyPair`, `Certificate` and `PrivateKey` fail with `error.TlsNotEnabled`. AWS-LC's sources are now a lazy dependency, so these builds don't fetch them.
+- Added `ztls.enabled`, which is false under `-Dimpl=none`.
+
 ## [0.3.0] - 2026-11-25
 
 - Fixed a panic in the native engine on a handshake message whose declared length is near 16 MiB. With `max_handshake_message_len` raised to 16 MiB or more, a peer could crash the process by sending a 4-byte Certificate header, even in ReleaseFast. The default limit of 64 KiB was not affected.

@@ -7,6 +7,7 @@
         .upstream = .{
             .url = "https://github.com/aws/aws-lc/archive/refs/tags/v5.15.0.tar.gz",
             .hash = "N-V-__8AAE0N8hJ-yPwU2dYxwjVeQQ_kykYVjkm_BxpoLzF2",
+            .lazy = true,
         },
         .nasm = .{
             .url = "https://github.com/allyourcodebase/nasm/archive/f11aa6ed5a7eb339259b3439b3e47d58dba998cc.tar.gz",

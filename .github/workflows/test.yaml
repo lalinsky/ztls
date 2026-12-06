@@ -32,6 +32,16 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: ${{ matrix.zig }}
+      # First, with a cache of its own, to check that it fetches nothing:
+      # Zig 0.16 puts packages in the global cache, 0.17 in zig-pkg.
+      - name: Test without TLS
+        shell: bash
+        run: |
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/zig-none"
+          zig build test -Dimpl=none --summary all
+          if [ -n "$(ls -A "$ZIG_GLOBAL_CACHE_DIR/p" zig-pkg 2>/dev/null)" ]; then
+            echo "-Dimpl=none fetched packages"; exit 1
+          fi
       - run: zig build test ${{ matrix.build_flags }} --summary all
       - name: Test with libssl
         run: zig build test -Dimpl=libssl ${{ matrix.build_flags }} --summary all
