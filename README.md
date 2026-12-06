@@ -7,7 +7,8 @@ cleartext reader and writer in return. It has a client and a server.
 There are two engines with the same API, and you pick one at build time.
 The native engine implements the TLS protocol in Zig and uses AWS-LC's
 libcrypto for cryptography and certificate verification. The libssl engine
-wraps AWS-LC's libssl.
+wraps AWS-LC's libssl. For programs where TLS is optional, `none` builds
+the same API without AWS-LC.
 
 Requires Zig 0.16 or 0.17. AWS-LC is built by the Zig build system.
 
@@ -25,18 +26,6 @@ Both engines have the same API:
   or the system store.
 - KeyUpdate and close_notify.
 - Versions, cipher suites, groups and signature schemes can be chosen.
-
-## Without TLS
-
-Build with `-Dimpl=none`, or pass `.impl = .none` to the dependency, for a
-program where TLS is optional. ztls then has the same API, without
-AWS-LC, which isn't fetched or built. Only `Certificate.publicKey` is
-missing. `client`, `server`, `TrustStore.init` and the constructors of
-`CertKeyPair`, `Certificate` and `PrivateKey` fail with
-`error.TlsNotEnabled`. That error is only in their error sets under
-`none`, so code that builds both ways handles it with an `else` prong.
-`ztls.enabled` is false, for code that would rather leave TLS out at
-compile time.
 
 ## The native engine
 
@@ -79,6 +68,18 @@ versions and suites that some peers still need:
 
 It is a little slower than the native engine, because of the copies and the
 lock described above, and it needs a C++ runtime.
+
+## Without TLS
+
+Build with `-Dimpl=none`, or pass `.impl = .none` to the dependency, for a
+program where TLS is optional. ztls then has the same API, without
+AWS-LC, which isn't fetched or built. Only `Certificate.publicKey` is
+missing. `client`, `server`, `TrustStore.init` and the constructors of
+`CertKeyPair`, `Certificate` and `PrivateKey` fail with
+`error.TlsNotEnabled`. That error is only in their error sets under
+`none`, so code that builds both ways handles it with an `else` prong.
+`ztls.enabled` is false, for code that would rather leave TLS out at
+compile time.
 
 ## Using it
 
