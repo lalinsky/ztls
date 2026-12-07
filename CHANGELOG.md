@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.3.2] - 2026-12-07
 
 - Added `Connection.Reader.Error` and `Connection.Writer.Error`, the types of their `err` fields, like `std.Io.net.Stream.Reader.Error`.
 
