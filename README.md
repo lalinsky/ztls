@@ -169,8 +169,9 @@ valid until `conn.deinit()`.
 
 `std.Io.Reader` and `std.Io.Writer` only return `ReadFailed` and
 `WriteFailed`. The ztls reader and writer have an `err` field with the
-real cause. It can be an alert from the peer (`TlsAlert...`), a record
-error (`TlsBadRecordMac`, `TlsConnectionTruncated`, ...), a rejected
+real cause, a `Connection.Reader.Error` or `Connection.Writer.Error`. It
+can be an alert from the peer (`TlsAlert...`), a record error
+(`TlsBadRecordMac`, `TlsConnectionTruncated`, ...), a rejected
 certificate (`CertificateIssuerNotFound`, `CertificateExpired`, ...), or
 `ReadFailed` or `WriteFailed` from the transport.
 

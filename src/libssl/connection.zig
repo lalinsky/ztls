@@ -537,6 +537,8 @@ pub const Connection = struct {
         /// end the connection, and the read may be retried.
         err: ?ReadError = null,
 
+        pub const Error = ReadError;
+
         fn stream(r: *Io.Reader, w: *Io.Writer, limit: Io.Limit) Io.Reader.StreamError!usize {
             const self: *Reader = @fieldParentPtr("interface", r);
             const dest = limit.slice(try w.writableSliceGreedy(1));
@@ -694,6 +696,8 @@ pub const Connection = struct {
         /// flush, and what was not is still in this writer, or was not
         /// taken from the caller.
         err: ?WriteError = null,
+
+        pub const Error = WriteError;
 
         fn fail(self: *Writer, err: WriteError) Io.Writer.Error {
             self.err = err;
