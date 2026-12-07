@@ -582,6 +582,8 @@ pub const Connection = struct {
         /// may be retried.
         err: ?ReadError = null,
 
+        pub const Error = ReadError;
+
         fn init(c: *Connection, buffer: []u8) Reader {
             return .{
                 .conn = c,
@@ -967,6 +969,8 @@ pub const Connection = struct {
         /// nothing: what was sealed stays in the transport's buffer for
         /// the next flush, and what was not stays in this writer.
         err: ?WriteError = null,
+
+        pub const Error = WriteError;
 
         fn init(c: *Connection, buffer: []u8) Writer {
             return .{

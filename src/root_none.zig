@@ -52,6 +52,9 @@ test {
     std.testing.refAllDecls(config);
     std.testing.refAllDecls(Connection);
     std.testing.refAllDecls(Connection.Writer);
+    std.testing.refAllDecls(Connection.Reader);
+    comptime std.debug.assert(@FieldType(Connection.Reader, "err") == ?Connection.Reader.Error);
+    comptime std.debug.assert(@FieldType(Connection.Writer, "err") == ?Connection.Writer.Error);
     std.testing.refAllDecls(TrustStore);
     std.testing.refAllDecls(CertKeyPair);
     std.testing.refAllDecls(crypto.sig.PrivateKey);

@@ -189,6 +189,8 @@ pub const Connection = struct {
         conn: *Connection,
         interface: Io.Reader,
         err: ?ReadError = null,
+
+        pub const Error = ReadError;
     };
 
     pub fn reader(c: *Connection, buffer: []u8) Reader {
@@ -200,6 +202,8 @@ pub const Connection = struct {
         conn: *Connection,
         interface: Io.Writer,
         err: ?WriteError = null,
+
+        pub const Error = WriteError;
 
         pub fn requestKeyUpdate(self: *Writer) WriteError!void {
             _ = self;

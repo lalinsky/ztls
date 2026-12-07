@@ -226,6 +226,11 @@ fn Run(comptime L: type) type {
     };
 }
 
+test "Reader.Error and Writer.Error are the types of their err" {
+    comptime std.debug.assert(@FieldType(lib.Connection.Reader, "err") == ?lib.Connection.Reader.Error);
+    comptime std.debug.assert(@FieldType(lib.Connection.Writer, "err") == ?lib.Connection.Writer.Error);
+}
+
 test "client and server handshake with every suite, group and certificate type" {
     const io = testing.io;
     var pki = try Pki.init();
