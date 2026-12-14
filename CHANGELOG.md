@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Added `verify_host` to `config.Client`. If it is false, the server's certificate must still chain to `root_ca`, but it is not checked against `host`. This is the same as libpq's `sslmode=verify-ca` and MySQL's `VERIFY_CA`. In that case `host` can be empty, and it is only used for SNI.
+
 ## [0.3.2] - 2026-12-07
 
 - Added `Connection.Reader.Error` and `Connection.Writer.Error`, the types of their `err` fields, like `std.Io.net.Stream.Reader.Error`.

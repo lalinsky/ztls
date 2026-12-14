@@ -493,7 +493,7 @@ test "the client refuses a certificate it cannot trust, and tells the server" {
     var pki = try Pki.init();
     defer pki.deinit();
 
-    const Case = struct { server_pair: *const CertKeyPair, host: []const u8, now: ?Io.Timestamp = null, skip_verify: bool = false, client_err: ?anyerror, server_err: ?anyerror };
+    const Case = struct { server_pair: *const CertKeyPair, host: []const u8, now: ?Io.Timestamp = null, skip_verify: bool = false, verify_host: bool = true, client_err: ?anyerror, server_err: ?anyerror };
     const cases = [_]Case{
         .{ .server_pair = &pki.selfsigned, .host = "localhost", .client_err = error.CertificateIssuerNotFound, .server_err = error.TlsAlertUnknownCa },
         .{ .server_pair = &pki.server_ec, .host = "example.org", .client_err = error.CertificateHostMismatch, .server_err = error.TlsAlertBadCertificate },
@@ -501,6 +501,12 @@ test "the client refuses a certificate it cannot trust, and tells the server" {
         .{ .server_pair = &pki.selfsigned, .host = "localhost", .skip_verify = true, .client_err = null, .server_err = null },
         .{ .server_pair = &pki.server_ec, .host = "127.0.0.1", .client_err = null, .server_err = null },
         .{ .server_pair = &pki.server_ec, .host = "10.0.0.1", .client_err = error.CertificateHostMismatch, .server_err = error.TlsAlertBadCertificate },
+        // If verify_host is false, any host works, even an empty one, but the chain and the validity period are still checked.
+        .{ .server_pair = &pki.server_ec, .host = "example.org", .verify_host = false, .client_err = null, .server_err = null },
+        .{ .server_pair = &pki.server_ec, .host = "10.0.0.1", .verify_host = false, .client_err = null, .server_err = null },
+        .{ .server_pair = &pki.server_ec, .host = "", .verify_host = false, .client_err = null, .server_err = null },
+        .{ .server_pair = &pki.selfsigned, .host = "localhost", .verify_host = false, .client_err = error.CertificateIssuerNotFound, .server_err = error.TlsAlertUnknownCa },
+        .{ .server_pair = &pki.server_ec, .host = "example.org", .now = .{ .nanoseconds = 1_000_000_000 * std.time.ns_per_s }, .verify_host = false, .client_err = error.CertificateNotYetValid, .server_err = error.TlsAlertCertificateExpired },
     };
     for (cases) |case| {
         var run: Run(lib) = .{};
@@ -512,6 +518,7 @@ test "the client refuses a certificate it cannot trust, and tells the server" {
             .host = case.host,
             .root_ca = &pki.ca,
             .insecure_skip_verify = case.skip_verify,
+            .verify_host = case.verify_host,
             .now = case.now,
         });
         const outcome = try run.finish(io);
@@ -923,7 +930,7 @@ test "a Certificate message longer than max_handshake_message_len is refused" {
     }
 }
 
-test "an empty host is a misconfiguration unless verification is off" {
+test "an empty host is a misconfiguration unless the host check is off" {
     var pki = try Pki.init();
     defer pki.deinit();
     // Refused before anything is read or written.

@@ -16,7 +16,7 @@ pub const Version = enum { tls13, tls12 };
 /// Refuses client options that make no sense, before anything is sent.
 pub fn checkClient(opt: config.Client) error{TlsInternalError}!void {
     if (opt.root_ca == null and !opt.insecure_skip_verify) return error.TlsInternalError;
-    if (opt.host.len == 0 and !opt.insecure_skip_verify) return error.TlsInternalError;
+    if (opt.host.len == 0 and opt.verify_host and !opt.insecure_skip_verify) return error.TlsInternalError;
     if (opt.host.len > 255) return error.TlsInternalError;
     // AWS-LC would match any subdomain of a name that starts with a dot.
     if (opt.host.len > 0 and opt.host[0] == '.') return error.TlsInternalError;
@@ -226,6 +226,12 @@ pub fn selectScheme(ours: []const proto.SignatureScheme, key_type: sig.KeyType, 
 /// set, otherwise the real clock.
 pub fn verifyTime(io: std.Io, now: ?std.Io.Timestamp) i64 {
     return (now orelse std.Io.Clock.real.now(io)).toSeconds();
+}
+
+/// The name or IP literal the server's certificate is checked against,
+/// or null if `verify_host` is false.
+pub fn verifiedHost(opt: *const config.Client) ?[]const u8 {
+    return if (opt.verify_host) opt.host else null;
 }
 
 /// Verifies a peer's chain, leaf first, against `store`, for its role.
