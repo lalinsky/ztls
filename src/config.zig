@@ -281,11 +281,20 @@ pub const Client = struct {
     /// The server's name, sent as SNI and checked against its
     /// certificate. An IP literal is checked against the certificate's IP
     /// addresses instead and sent as no SNI. At most 255 bytes, not
-    /// starting with a dot, and empty only with `insecure_skip_verify`.
+    /// starting with a dot, and empty only if `verify_host` is false or
+    /// `insecure_skip_verify` is set.
     host: []const u8,
     /// What the server's certificate must chain to. Required unless
     /// `insecure_skip_verify`.
     root_ca: ?*const TrustStore = null,
+    /// Whether the server's certificate is checked against `host`. If
+    /// false, the certificate must still chain to `root_ca`, but it can be
+    /// issued for any name, and `host` is only used for SNI. This is the
+    /// same as libpq's `sslmode=verify-ca` and MySQL's `VERIFY_CA`. Use it
+    /// when the server is reached by an address that its certificate
+    /// doesn't list, and the CA only issues certificates to servers you
+    /// trust.
+    verify_host: bool = true,
     /// Accept any certificate, checking nothing. For tests only.
     insecure_skip_verify: bool = false,
     /// A certificate to present if the server asks for one.

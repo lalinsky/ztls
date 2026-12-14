@@ -52,7 +52,7 @@ pub fn run(h: *Handshake, opt: config.Client, client_random: *const [32]u8, hell
     try checkLeaf(&peer, suite, opt.named_groups);
     h.conn.peer_key_type = peer.public_key.key_type;
     if (!opt.insecure_skip_verify) {
-        try h.verifyChain(&peer, opt.root_ca.?, .server, opt.host, policy.verifyTime(opt.io, opt.now));
+        try h.verifyChain(&peer, opt.root_ca.?, .server, policy.verifiedHost(&opt), policy.verifyTime(opt.io, opt.now));
     }
     try h.hashMessage(msg);
 

@@ -99,7 +99,7 @@ const CertificateRequest = struct {
 
 /// Misconfiguration is ours, not the peer's: nothing is sent for it, not
 /// even an alert. An empty host would leave the certificate's name
-/// unchecked, which only insecure_skip_verify may ask for.
+/// unchecked, which only verify_host or insecure_skip_verify may ask for.
 fn handshakeInner(h: *Handshake, opt: config.Client) Error!void {
     var random: [32]u8 = undefined;
     crypto.rand.bytes(&random);
@@ -217,7 +217,7 @@ fn handshakeInner(h: *Handshake, opt: config.Client) Error!void {
     defer peer.deinit();
     h.conn.peer_key_type = peer.public_key.key_type;
     if (!opt.insecure_skip_verify) {
-        try h.verifyChain(&peer, opt.root_ca.?, .server, opt.host, policy.verifyTime(opt.io, opt.now));
+        try h.verifyChain(&peer, opt.root_ca.?, .server, policy.verifiedHost(&opt), policy.verifyTime(opt.io, opt.now));
     }
     try h.hashMessage(msg);
 
