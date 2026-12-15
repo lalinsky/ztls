@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 - Added `verify_host` to `config.Client`. If it is false, the server's certificate must still chain to `root_ca`, but it is not checked against `host`. This is the same as libpq's `sslmode=verify-ca` and MySQL's `VERIFY_CA`. In that case `host` can be empty, and it is only used for SNI.
 - Fixed the buffered writer, in both engines, keeping stale bytes when the transport failed during a rebase (`writableSliceGreedyPreserve` and similar) with more than a record buffered. A retry would then send those bytes in place of the ones the rebase was meant to keep.
+- The native client no longer sends an empty ALPN protocol name, which RFC 7301 forbids. Both engines now refuse an `alpn_protocols` name that is empty or longer than 255 bytes, in the client and the server config, with `error.TlsInternalError` before anything is sent or read. The libssl client already did.
 
 ## [0.3.2] - 2026-12-07
 

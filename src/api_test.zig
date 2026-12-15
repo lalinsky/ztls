@@ -731,6 +731,28 @@ test "the native client is refused without a group it has a key exchange for" {
     try testing.expectEqual(0, discard.count + discard.writer.end);
 }
 
+test "an ALPN name that is empty or too long is refused before anything is sent" {
+    var input_buffer: [lib.input_buffer_len]u8 = undefined;
+    var output_buffer: [lib.output_buffer_len]u8 = undefined;
+    const long: [256]u8 = @splat('a');
+    const many: [258][]const u8 = @splat(&long[0..255].*);
+    const bad = [_][]const []const u8{
+        &.{""},
+        &.{ "h2", "" },
+        &.{&long},
+        &many,
+    };
+    for (bad) |protocols| {
+        var input: Io.Reader = .fixed(&input_buffer);
+        var discard: Io.Writer.Discarding = .init(&output_buffer);
+        try testing.expectError(error.TlsInternalError, lib.client(&input, &discard.writer, .{ .io = testing.io, .gpa = testing.allocator, .host = "localhost", .insecure_skip_verify = true, .alpn_protocols = protocols }));
+        try testing.expectEqual(0, discard.count + discard.writer.end);
+        input = .fixed(&input_buffer);
+        try testing.expectError(error.TlsInternalError, lib.server(&input, &discard.writer, .{ .io = testing.io, .gpa = testing.allocator, .auth = null, .alpn_protocols = protocols }));
+        try testing.expectEqual(0, discard.count + discard.writer.end);
+    }
+}
+
 test "signature scheme lists must be ones we implement, each once" {
     var input_buffer: [lib.input_buffer_len]u8 = undefined;
     var output_buffer: [lib.output_buffer_len]u8 = undefined;
