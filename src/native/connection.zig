@@ -979,6 +979,7 @@ pub const Connection = struct {
                     .vtable = &.{
                         .drain = drain,
                         .flush = flush,
+                        .rebase = api.rebase,
                     },
                     .buffer = buffer,
                     .end = 0,

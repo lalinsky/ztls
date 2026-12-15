@@ -1325,6 +1325,77 @@ test "writes, flushes, key updates and close may be retried after the transport 
     try testing.expectEqual(sent.finalResult(), digest);
 }
 
+test "a rebase that keeps bytes keeps them through a drain that seals a record and then fails" {
+    const io = testing.io;
+    var pki = try Pki.init();
+    defer pki.deinit();
+    const Hash = std.crypto.hash.sha2.Sha256;
+    const Server = struct {
+        /// Reads everything to a close_notify, then reports what came.
+        fn serve(loopback: *testu.Loopback, context: struct { auth: *const CertKeyPair, digest: *[Hash.digest_length]u8 }) !void {
+            var t: Transport = .{ .io = loopback.io, .stream = try loopback.accept() };
+            defer t.deinit();
+            t.setUp();
+            var conn = try lib.server(&t.input.interface, &t.output.interface, .{ .io = testing.io, .gpa = testing.allocator, .auth = context.auth, .strict_close_notify = true });
+            defer conn.deinit();
+            var rbuf: [4096]u8 = undefined;
+            var r = conn.reader(&rbuf);
+            var hash: Hash = .init(.{});
+            var chunk: [3000]u8 = undefined;
+            while (true) {
+                const n = r.interface.readSliceShort(&chunk) catch return r.err.?;
+                if (n == 0) break;
+                hash.update(chunk[0..n]);
+            }
+            hash.final(context.digest);
+        }
+    };
+
+    var digest: [Hash.digest_length]u8 = undefined;
+    var loopback = try testu.Loopback.init(io);
+    defer loopback.deinit();
+    var task = try io.concurrent(Server.serve, .{ &loopback, .{ .auth = &pki.server_ec, .digest = &digest } });
+    defer task.cancel(io) catch {};
+
+    var t: Transport = .{ .io = io, .stream = try loopback.connect() };
+    defer t.deinit();
+    t.setUp();
+    var flaky_buffer: [lib.output_buffer_len]u8 = undefined;
+    var flaky: Flaky = .init(&t.output.interface, &flaky_buffer);
+    var conn = try lib.client(&t.input.interface, &flaky.interface, .{ .io = testing.io, .gpa = testing.allocator, .host = "localhost", .root_ca = &pki.ca });
+    defer conn.deinit();
+
+    // More than a record buffered, so the drain seals one and then has
+    // to send it before it can seal the rest.
+    var wbuf: [api.max_plaintext_len + 100]u8 = undefined;
+    var w = conn.writer(&wbuf);
+    var sent: Hash = .init(.{});
+    var prefix: [wbuf.len - 4]u8 = undefined;
+    for (&prefix, 0..) |*b, i| b.* = @truncate(i * 7 + i / 251);
+    try w.interface.writeAll(&prefix);
+    sent.update(&prefix);
+
+    const preserve = 8;
+    flaky.fail_every = 1;
+    try testing.expectError(error.WriteFailed, w.interface.writableSlicePreserve(preserve, 16));
+    try testing.expectEqual(error.WriteFailed, w.err.?);
+    const buffered = w.interface.buffered();
+    try testing.expect(buffered.len < prefix.len);
+    try testing.expectEqualSlices(u8, prefix[prefix.len - buffered.len ..], buffered);
+
+    flaky.fail_every = 0;
+    const slice = try w.interface.writableSlicePreserve(preserve, 16);
+    const kept = w.interface.buffered()[0 .. w.interface.end - slice.len];
+    try testing.expect(kept.len >= preserve);
+    try testing.expectEqualSlices(u8, prefix[prefix.len - kept.len ..], kept);
+    @memset(slice, 0x5a);
+    sent.update(slice);
+    try w.close();
+    t.lingerClose();
+    try task.await(io);
+    try testing.expectEqual(sent.finalResult(), digest);
+}
+
 /// A record that cannot be opened.
 const garbage = [_]u8{ @intFromEnum(proto.ContentType.application_data), 3, 3, 0, 32 } ++ @as([32]u8, @splat(0xaa));
 
