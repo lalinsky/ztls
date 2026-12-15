@@ -20,6 +20,7 @@ pub fn checkClient(opt: config.Client) error{TlsInternalError}!void {
     if (opt.host.len > 255) return error.TlsInternalError;
     // AWS-LC would match any subdomain of a name that starts with a dot.
     if (opt.host.len > 0 and opt.host[0] == '.') return error.TlsInternalError;
+    if (!alpnValid(opt.alpn_protocols)) return error.TlsInternalError;
     for (opt.named_groups) |group| {
         if (groupKnown(group)) break;
     } else return error.TlsInternalError;
@@ -147,6 +148,18 @@ pub fn checkServer(opt: config.Server) error{TlsInternalError}!void {
     } else return error.TlsInternalError;
     try checkVersions(opt.min_version, opt.max_version);
     if (!schemesSupported(opt.verify_schemes) or !schemesSupported(opt.signing_schemes)) return error.TlsInternalError;
+    if (!alpnValid(opt.alpn_protocols)) return error.TlsInternalError;
+}
+
+/// Whether `protocols` fit ALPN's protocol_name_list: no name empty or
+/// longer than 255 bytes, and the list within 64 KiB (RFC 7301 §3.1).
+fn alpnValid(protocols: []const []const u8) bool {
+    var len: usize = 0;
+    for (protocols) |name| {
+        if (name.len == 0 or name.len > 255) return false;
+        len += 1 + name.len;
+    }
+    return len <= 0xffff;
 }
 
 /// Whether `group` is one ztls has a key exchange for in either
