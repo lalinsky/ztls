@@ -72,3 +72,24 @@ pub const output_buffer_len: usize = @max(
     (header_len + max_plaintext_len + 1 + 16) + (header_len + 5 + 1 + 16),
     header_len + max_plaintext_len + 8 + 16,
 ) + (1 + 16) + (header_len + 5 + 1 + 16) + header_len;
+
+/// `rebase` for the buffered cleartext writers. Their drain may seal part
+/// of the buffer, consume it, and then fail on the transport. Zig's
+/// default rebase hides the bytes to keep from the drain and, if the drain
+/// fails, puts them back without moving them down after what is left, so
+/// the writer would hold stale bytes in their place. This moves them on
+/// failure too.
+pub fn rebase(w: *std.Io.Writer, preserve: usize, minimum_len: usize) std.Io.Writer.Error!void {
+    while (w.buffer.len - w.end < minimum_len) {
+        const keep = @min(preserve, w.end);
+        const tail = w.end;
+        const head = tail - keep;
+        w.end = head;
+        const drained = w.vtable.drain(w, &.{""}, 1);
+        std.debug.assert(w.end <= head);
+        @memmove(w.buffer[w.end..][0..keep], w.buffer[head..tail]);
+        w.end += keep;
+        std.debug.assert(0 == try drained);
+        std.debug.assert(w.buffer.len - preserve >= minimum_len);
+    }
+}

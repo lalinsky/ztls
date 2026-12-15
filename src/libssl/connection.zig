@@ -779,7 +779,7 @@ pub const Connection = struct {
         return .{
             .conn = conn,
             .interface = .{
-                .vtable = &.{ .drain = Writer.drain, .flush = Writer.flush },
+                .vtable = &.{ .drain = Writer.drain, .flush = Writer.flush, .rebase = api.rebase },
                 .buffer = buffer,
                 .end = 0,
             },
